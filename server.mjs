@@ -1,4 +1,4 @@
-import { createApiKey, listApiKeys, revokeApiKey, getUserByApiKey, recentUsage } from './lib/store.mjs';
+import { createApiKey, listApiKeys, revokeApiKey, getUserByApiKey, recentUsage, planBudget, holdBudget, releaseBudget } from './lib/store.mjs';
 import { searchWeb } from './lib/websearch.mjs';
 const searchHits = new Map();
 function allowSearch(id) {
@@ -131,6 +131,17 @@ function rateOk(key, max, windowMs) {
 }
 
 const chatInflight = new Map();
+
+// A rough size of what is being sent, used to work out how much the reply can still cost.
+function estimatePromptTokens(messages) {
+  let chars = 0;
+  let images = 0;
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (typeof m?.content === 'string') chars += m.content.length;
+    else if (Array.isArray(m?.content)) for (const p of m.content) { if (p && typeof p.text === 'string') chars += p.text.length; else if (p && p.type === 'image_url') images++; }
+  }
+  return Math.ceil(chars / 3.5) + images * 1000;
+}
 
 function isLocalReq(req) {
   const a = req.socket && req.socket.remoteAddress || '';
@@ -786,16 +797,20 @@ export function createAbliServer() {
           const chars = incoming.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((k, p) => k + (p && typeof p.text === 'string' ? p.text.length : 0), 0)), 0);
           if (chars > 800000) return apiErr(413, 'The messages are too long for one request.', 'context_length_exceeded');
           if ((chatInflight.get(who.user.id) || 0) >= 3) return apiErr(429, 'Too many requests are running at once. Wait for one to finish.', 'rate_limit_exceeded', 'rate_limit_error');
+          const budget = planBudget(who.user, model, estimatePromptTokens(incoming));
+          if (!budget.ok) return apiErr(429, budget.message, 'insufficient_quota', 'insufficient_quota');
+          holdBudget(who.user.id, budget.reserve);
           chatInflight.set(who.user.id, (chatInflight.get(who.user.id) || 0) + 1);
           let result;
           try {
-            result = await runChatCompletion({ model, messages: sanitizeMessages(incoming), enableTools: false, computerControlEnabled: false, enabledServers: [], workspacePath: '' });
+            result = await runChatCompletion({ model, messages: sanitizeMessages(incoming), enableTools: false, computerControlEnabled: false, enabledServers: [], workspacePath: '', maxTokens: Math.min(budget.maxCompletion, Number(body.max_tokens) > 0 ? Number(body.max_tokens) : Infinity) });
             // A model whose provider is not connected answers with a notice, not a real reply. That must be an error and must not be billed.
             if (result.demoMode) return apiErr(503, model.name + ' is not available right now. Try another model from GET /v1/models.', 'model_unavailable', 'api_error');
             await recordUsage(who.user.id, model, result.promptTokens, result.completionTokens, { via: 'api', keyId: who.keyId });
           } catch (err) {
             return apiErr(502, String(err && err.message || 'The model could not answer.').slice(0, 300), 'upstream_error', 'api_error');
           } finally {
+            releaseBudget(who.user.id, budget.reserve);
             const left = (chatInflight.get(who.user.id) || 1) - 1;
             if (left <= 0) chatInflight.delete(who.user.id); else chatInflight.set(who.user.id, left);
           }
@@ -835,6 +850,9 @@ export function createAbliServer() {
         const textChars = (Array.isArray(body.messages) ? body.messages : []).reduce((n, m) => n + (typeof m?.content === 'string' ? m.content.length : Array.isArray(m?.content) ? m.content.reduce((k, p) => k + (p && typeof p.text === 'string' ? p.text.length : 0), 0) : 0), 0);
         if (textChars > 800000) return json(res, 413, { error: 'That conversation is too long for one request. Start a new thread or shorten it.' });
         if ((chatInflight.get(user.id) || 0) >= 3) return json(res, 429, { error: 'Too many requests are running at once. Wait for one to finish.' });
+        const budget = planBudget(user, model, estimatePromptTokens(body.messages));
+        if (!budget.ok) return json(res, budget.status, { error: budget.message, code: budget.code });
+        holdBudget(user.id, budget.reserve);
         chatInflight.set(user.id, (chatInflight.get(user.id) || 0) + 1);
         let result;
         let updatedUser;
@@ -845,11 +863,13 @@ export function createAbliServer() {
             enableTools: body.enableTools !== false && toolsAllowed(req),
             computerControlEnabled: toolsAllowed(req) && Boolean(body.computerControlEnabled),
             enabledServers: toolsAllowed(req) && Array.isArray(body.enabledServers) ? body.enabledServers : [],
-            workspacePath: toolsAllowed(req) && typeof body.workspacePath === 'string' ? body.workspacePath : ''
+            workspacePath: toolsAllowed(req) && typeof body.workspacePath === 'string' ? body.workspacePath : '',
+            maxTokens: budget.maxCompletion
           });
           // The 'not connected yet' notice is not a real answer, so it does not use up anyone's tokens.
           updatedUser = result.demoMode ? sanitizeUser(user) : await recordUsage(user.id, model, result.promptTokens, result.completionTokens);
         } finally {
+          releaseBudget(user.id, budget.reserve);
           const left = (chatInflight.get(user.id) || 1) - 1;
           if (left <= 0) chatInflight.delete(user.id); else chatInflight.set(user.id, left);
         }
