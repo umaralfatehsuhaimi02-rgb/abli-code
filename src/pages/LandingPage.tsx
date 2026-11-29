@@ -222,6 +222,7 @@ export function LandingPage({
         <nav style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
           <a className="navlink hide-sm" href="#features">Features</a>
           <a className="navlink hide-sm" href="#models">Models</a>
+            <a className="navlink hide-sm" href="#api">API</a>
           <a className="navlink hide-sm" href="#pricing">Pricing</a>
             <a className="navlink" href={REPO_URL} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Github size={15} /> GitHub</a>
           <button className="btn btn-line" onClick={webAction} style={{ padding: '10px 20px', fontSize: 13.5 }}>{user ? 'Open app' : 'Sign in'}</button>
@@ -291,6 +292,24 @@ export function LandingPage({
               <div style={{ fontSize: 14.5, color: '#c4c4d0', textAlign: 'right' }}>{m.tier === 'free' ? 'Free, shared 5M tokens a day' : <>${m.inputCostPer1M} in / ${m.outputCostPer1M} out</>}</div>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section id="api" className="wrap" style={{ padding: '40px 28px 100px' }}>
+        <div className="reveal" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 48, alignItems: 'center' }}>
+          <div>
+            <h2 style={{ fontSize: 'clamp(2rem, 4vw, 3.2rem)', fontWeight: 900, letterSpacing: '-0.04em', margin: '0 0 12px' }}>API</h2>
+            <p style={{ margin: '0 0 18px', fontSize: 17, color: '#a8a8b6', lineHeight: 1.7 }}>
+              Your plan is not only a chat window. Create a key in your dashboard and use Abli models from your own scripts, editors and apps. It speaks the OpenAI format, so most tools work by changing one address.
+            </p>
+            <div style={{ display: 'grid', gap: 8, marginBottom: 24, fontSize: 15.5 }}>
+              <div><span style={{ color: RED, fontWeight: 900 }}>/</span>  Keys from your dashboard, revoke any time</div>
+              <div><span style={{ color: RED, fontWeight: 900 }}>/</span>  Same plan allowance as chat, no extra bill</div>
+              <div><span style={{ color: RED, fontWeight: 900 }}>/</span>  Streaming, and works with the OpenAI SDKs</div>
+            </div>
+            <button className="btn-red" onClick={webAction}>Get an API key</button>
+          </div>
+          <pre style={{ margin: 0, padding: 20, borderRadius: 20, border: `1px solid ${LINE}`, background: '#0b0b0f', color: '#e6e6ee', fontSize: 13.5, lineHeight: 1.6, overflowX: 'auto' }}>{'curl ' + (typeof window !== 'undefined' ? window.location.origin : '') + '/v1/chat/completions \\\n  -H "Authorization: Bearer abli_sk_..." \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "abli-flash", "messages": [{"role": "user", "content": "Hello"}]}\''}</pre>
         </div>
       </section>
 

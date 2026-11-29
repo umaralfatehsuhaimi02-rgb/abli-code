@@ -146,3 +146,16 @@ type error.log | node abli.mjs "what went wrong"
 ```
 
 Download `abli.mjs` (and `abli.cmd` for Windows) from the [latest release](https://github.com/umaralfatehsuhaimi02-rgb/abli-code/releases/latest), or run `npm link` in this repo to get an `abli` command. Inside the chat: `/model`, `/cd`, `/tools`, `/search`, `/yes`, `/save`, `/clear`, `/exit`. Use `-y` to skip the permission prompts and `--no-tools` for plain chat.
+
+## API
+
+Create a key in the app under **Dashboard and API keys**, then call the OpenAI-compatible API:
+
+```bash
+curl http://127.0.0.1:4747/v1/chat/completions \
+  -H "Authorization: Bearer abli_sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model": "<slug from GET /v1/models>", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+Endpoints: `GET /v1/models`, `POST /v1/chat/completions` (with `stream: true` too). Keys are stored hashed, shown once, limited to 60 requests a minute each, and use the same plan allowance and credits as chat.
