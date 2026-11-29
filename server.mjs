@@ -772,7 +772,7 @@ export function createAbliServer() {
         if (!rateOk('apikey:' + who.keyId, 60, 60 * 1000)) return apiErr(429, 'Rate limit reached: 60 requests per minute per key.', 'rate_limit_exceeded', 'rate_limit_error');
         const st = await getState();
         if (pathname === '/v1/models' && req.method === 'GET') {
-          const ready = st.models.filter((m) => m.enabled !== false && st.providers.find((p) => p.id === m.platform && (p.apiKey || p.id === 'ollama')));
+          const ready = st.models.filter((m) => m.enabled !== false && st.providers.find((p) => p.id === m.platform && ((p.apiKey && p.baseUrl) || (p.id === 'ollama' && p.baseUrl))));
           return json(res, 200, { object: 'list', data: ready.map((m) => ({ id: m.slug, object: 'model', created: 1767225600, owned_by: 'abli-code' })) });
         }
         if (pathname === '/v1/chat/completions' && req.method === 'POST') {
@@ -790,6 +790,8 @@ export function createAbliServer() {
           let result;
           try {
             result = await runChatCompletion({ model, messages: sanitizeMessages(incoming), enableTools: false, computerControlEnabled: false, enabledServers: [], workspacePath: '' });
+            // A model whose provider is not connected answers with a notice, not a real reply. That must be an error and must not be billed.
+            if (result.demoMode) return apiErr(503, model.name + ' is not available right now. Try another model from GET /v1/models.', 'model_unavailable', 'api_error');
             await recordUsage(who.user.id, model, result.promptTokens, result.completionTokens, { via: 'api', keyId: who.keyId });
           } catch (err) {
             return apiErr(502, String(err && err.message || 'The model could not answer.').slice(0, 300), 'upstream_error', 'api_error');
@@ -845,7 +847,8 @@ export function createAbliServer() {
             enabledServers: toolsAllowed(req) && Array.isArray(body.enabledServers) ? body.enabledServers : [],
             workspacePath: toolsAllowed(req) && typeof body.workspacePath === 'string' ? body.workspacePath : ''
           });
-          updatedUser = await recordUsage(user.id, model, result.promptTokens, result.completionTokens);
+          // The 'not connected yet' notice is not a real answer, so it does not use up anyone's tokens.
+          updatedUser = result.demoMode ? sanitizeUser(user) : await recordUsage(user.id, model, result.promptTokens, result.completionTokens);
         } finally {
           const left = (chatInflight.get(user.id) || 1) - 1;
           if (left <= 0) chatInflight.delete(user.id); else chatInflight.set(user.id, left);

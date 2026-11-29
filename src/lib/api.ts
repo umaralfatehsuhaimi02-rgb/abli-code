@@ -116,6 +116,10 @@ export async function apiFetch<T = any>(path: string, init: RequestInit & { time
 
 export const api = {
   getCatalog: () => apiFetch<CatalogResponse>('/api/public/catalog'),
+  listApiKeys: () => apiFetch<{ keys: any[] }>('/api/keys'),
+  createApiKey: (name: string) => apiFetch<{ key: string; record: any }>('/api/keys', { method: 'POST', body: JSON.stringify({ name }) }),
+  revokeApiKey: (id: string) => apiFetch<{ ok: boolean }>(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  recentUsage: () => apiFetch<{ usage: any[] }>('/api/usage/recent'),
   getMe: () => apiFetch<{ user: UserProfile }>('/api/auth/me'),
   sendCode: (email: string, purpose = 'signup') =>
     apiFetch<{ ok: boolean; sentVia: string; message: string; devPreviewCode?: string }>('/api/auth/send-code', {

@@ -9,6 +9,7 @@ import { AbliLogo } from './AbliLogo';
 import { Sidebar } from './Sidebar';
 import { ModelShape } from './ModelShape';
 import { Markdown } from './Markdown';
+import { DashboardPanel } from './DashboardPanel';
 import { AttachmentBar, MessageAttachments } from './AttachmentBar';
 import { withSearch, sourcesMd, type WebResult } from '../lib/websearch';
 import { Attachment, readFiles, toApiMessage } from '../lib/attachments';
@@ -117,6 +118,7 @@ export function WorkspaceApp({
   const [localOpen, setLocalOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [searchOn, setSearchOn] = useState(() => localStorage.getItem('abli_search') !== '0');
+  const [dashboardOpen, setDashboardOpen] = useState(false);
   useEffect(() => {
     const onResize = () => { if (window.innerWidth < 820) setSidebarOpen(false); };
     window.addEventListener('resize', onResize);
@@ -588,6 +590,7 @@ export function WorkspaceApp({
 
       {/* Main 2-or-3-Column Codex Layout */}
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+        {dashboardOpen && user && <DashboardPanel user={user} catalog={catalog} onClose={() => setDashboardOpen(false)} onOpenBilling={() => { setDashboardOpen(false); setBillingOpen(true); }} />}
         {sidebarOpen && <div className="sb-backdrop" onClick={() => setSidebarOpen(false)} />}
         {sidebarOpen && (
           <Sidebar
@@ -623,6 +626,7 @@ export function WorkspaceApp({
             onLogout={onLogout}
             onOpenAuth={onOpenAuth}
             onToggle={() => setSidebarOpen(false)}
+            onOpenDashboard={() => setDashboardOpen(true)}
           />
         )}
 

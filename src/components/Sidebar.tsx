@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UpdateButton } from './UpdateButton';
 import {
   Archive, ArchiveRestore, BookOpen, ChevronDown, Cpu, ChevronRight, Copy, CreditCard, Download, Folder, FolderPlus, LogOut,
-  MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, Plug, Plus, Search, Trash2, X
-} from 'lucide-react';
+  MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, Plug, Plus, Search, Trash2, X, LayoutGrid as DashIcon } from 'lucide-react';
 import { PromptLibrary } from './PromptLibrary';
 import { Portal } from './Portal';
 import { ModelShape } from './ModelShape';
@@ -34,6 +33,7 @@ interface SidebarProps {
   onOpenMcp?: () => void;
   onOpenLocal?: () => void;
   onOpenBilling: () => void;
+  onOpenDashboard?: () => void;
   onLogout: () => void;
   onOpenAuth: () => void;
   onToggle: () => void;
@@ -289,6 +289,7 @@ export function Sidebar(p: SidebarProps) {
         <NavRow icon={<BookOpen size={15} />} label="Prompts" onClick={() => setPromptsOpen(true)} />
         {p.onOpenMcp && <NavRow icon={<Plug size={15} />} label="MCP servers" onClick={p.onOpenMcp} />}
         {p.onOpenLocal && <NavRow icon={<Cpu size={15} />} label="Abli Mini" onClick={p.onOpenLocal} />}
+        {p.onOpenDashboard && <NavRow icon={<DashIcon size={15} />} label="Dashboard and API keys" onClick={p.onOpenDashboard} />}
         <NavRow icon={<CreditCard size={15} />} label="Plans and credits" onClick={p.onOpenBilling} />
       </div>
 
