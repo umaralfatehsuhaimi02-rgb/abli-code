@@ -39,6 +39,8 @@ export function DashboardPanel({ user, catalog, onClose, onOpenBilling }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState('');
+  const [payments, setPayments] = useState<any[]>([]);
+  const [notice, setNotice] = useState('');
   const base = window.location.origin + '/v1';
   const plan = catalog.plans.find((p) => p.id === user.plan);
   const ready = catalog.models.filter((m: any) => m.providerReady !== false);
@@ -47,6 +49,7 @@ export function DashboardPanel({ user, catalog, onClose, onOpenBilling }: {
   const load = async () => {
     try { setKeys((await api.listApiKeys()).keys); } catch (e: any) { setErr(e?.message || 'Could not load your keys.'); }
     try { setUsage((await api.recentUsage()).usage); } catch {}
+    try { setPayments((await api.listRefundable()).payments); } catch {}
   };
   useEffect(() => { load(); }, []);
 
@@ -62,6 +65,18 @@ export function DashboardPanel({ user, catalog, onClose, onOpenBilling }: {
     }
     setCopied(id);
     setTimeout(() => setCopied(''), 1400);
+  };
+
+  const refund = async (p: any) => {
+    if (!window.confirm('Refund "' + p.itemName + '"? ' + p.reason)) return;
+    setErr(''); setNotice('');
+    try {
+      const r = await api.requestRefund(p.id);
+      setNotice('Refunded $' + Number(r.refunded).toFixed(2) + '. It reaches your card in 5 to 10 days. Reloading your account...');
+      setTimeout(() => window.location.reload(), 2500);
+    } catch (e: any) {
+      setErr(e?.message || 'The refund did not go through.');
+    }
   };
 
   const create = async () => {
@@ -126,6 +141,7 @@ export function DashboardPanel({ user, catalog, onClose, onOpenBilling }: {
 
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 22 }}>
           {err && <div style={{ color: '#ff6b7d', fontSize: 13, marginBottom: 12 }}>{err}</div>}
+          {notice && <div style={{ color: '#fafafa', fontSize: 13, marginBottom: 12 }}>{notice}</div>}
 
           {tab === 'overview' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 14 }}>
@@ -158,6 +174,20 @@ export function DashboardPanel({ user, catalog, onClose, onOpenBilling }: {
                 <div style={{ fontSize: 24, fontWeight: 800, marginTop: 6 }}>${user.creditBalanceUsd.toFixed(2)}</div>
                 <div style={{ fontSize: 12.5, color: MUTED, marginTop: 8 }}>Used after your plan allowance runs out.</div>
               </div>
+              {payments.length > 0 && (
+                <div style={{ ...card, gridColumn: '1 / -1' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Recent payments</div>
+                  {payments.map((p) => (
+                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: LINE, fontSize: 13.5 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600 }}>{p.itemName}, ${Number(p.amountUsd).toFixed(2)}</div>
+                        <div style={{ fontSize: 12, color: MUTED }}>{when(new Date(p.createdAt).getTime())}. {p.reason}</div>
+                      </div>
+                      {p.eligible && <button className="btn-outline" onClick={() => refund(p)}>Request refund</button>}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div style={{ ...card, gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="10" stroke="#2c2c36" strokeWidth="2" /><circle cx="13" cy="17" r="4" stroke="#fff" strokeWidth="2" /><path d="M17 17h9M23 17v4" stroke="#ff2a43" strokeWidth="2" strokeLinecap="round" /></svg>

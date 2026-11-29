@@ -1,4 +1,4 @@
-import { createApiKey, listApiKeys, revokeApiKey, getUserByApiKey, recentUsage, planBudget, holdBudget, releaseBudget } from './lib/store.mjs';
+import { createApiKey, listApiKeys, revokeApiKey, getUserByApiKey, recentUsage, planBudget, holdBudget, releaseBudget, listRefundable, completeRefund } from './lib/store.mjs';
 import { searchWeb } from './lib/websearch.mjs';
 const searchHits = new Map();
 function allowSearch(id) {
@@ -66,7 +66,8 @@ import {
   switchStripeSubscription,
   verifyStripeCheckoutSession,
   verifyStripeWebhookEvent,
-  getActiveSubscription
+  getActiveSubscription,
+  refundForSession
 } from './lib/stripe.mjs';
 
 // Keeps a paid plan honest: if the Stripe subscription is gone (cancelled, payment failed) the user drops to Free,
@@ -118,6 +119,7 @@ const MIME = {
 
 // A payment is claimed the moment it starts being applied, so two requests for the same checkout can never both add credit.
 const stripeClaims = new Set();
+const refundClaims = new Set();
 
 const rateHits = new Map();
 function rateOk(key, max, windowMs) {
@@ -531,13 +533,48 @@ export function createAbliServer() {
           if (session.customer) user.stripeCustomerId = String(session.customer);
           const md = session.metadata || {};
           let updated = sanitizeUser(user);
-          if (md.kind === 'subscription' && md.planId) updated = await applySubscription(user.id, md.planId);
-          if (md.kind === 'topup' && md.amountUsd) updated = await applyTopUp(user.id, Number(md.amountUsd));
+          if (md.kind === 'subscription' && md.planId) updated = await applySubscription(user.id, md.planId, { stripeSessionId: session.id });
+          if (md.kind === 'topup' && md.amountUsd) updated = await applyTopUp(user.id, Number(md.amountUsd), { stripeSessionId: session.id });
           st.processedStripeSessions.push(session.id);
           await saveState();
           return json(res, 200, { user: updated });
         } finally {
           stripeClaims.delete(session.id);
+        }
+      }
+
+      if (pathname === '/api/billing/refundable' && req.method === 'GET') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        return json(res, 200, { payments: await listRefundable(user.id) });
+      }
+
+      if (pathname === '/api/billing/refund' && req.method === 'POST') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        if (!rateOk('refund:' + user.id, 5, 60 * 60 * 1000)) return json(res, 429, { error: 'Too many refund attempts. Try again later.' });
+        const body = await readBody(req);
+        const st = await getState();
+        if (!st.settings.stripeSecretKey) return json(res, 400, { error: 'Payments are not set up.' });
+        const txId = String(body.transactionId || '');
+        if (refundClaims.has(txId)) return json(res, 409, { error: 'This refund is already being processed.' });
+        refundClaims.add(txId);
+        try {
+          const item = (await listRefundable(user.id)).find((x) => x.id === txId);
+          if (!item) return json(res, 404, { error: 'Payment not found.' });
+          if (!item.eligible) return json(res, 400, { error: item.reason || 'This payment cannot be refunded.' });
+          const tx = st.transactions.find((t) => t.id === txId && t.userId === user.id);
+          const info = await refundForSession(st.settings.stripeSecretKey, tx.stripeSessionId, tx.kind === 'topup' ? tx.creditsGrantedUsd : 0);
+          if (tx.kind === 'subscription') {
+            try { await cancelStripeSubscriptions(st.settings.stripeSecretKey, user.stripeCustomerId, user.email); } catch {}
+            await applySubscription(user.id, 'free');
+          }
+          const updated = await completeRefund(user.id, txId, info);
+          return json(res, 200, { user: updated, refunded: info.amountUsd });
+        } catch (err) {
+          return json(res, 502, { error: 'The refund did not go through: ' + String(err && err.message || err).slice(0, 200) });
+        } finally {
+          refundClaims.delete(txId);
         }
       }
 
@@ -600,8 +637,8 @@ export function createAbliServer() {
             try {
               const targetUser = st.users.find((u) => u.id === md.userId);
               if (targetUser && obj.customer) targetUser.stripeCustomerId = String(obj.customer);
-              if (md.kind === 'subscription' && md.userId && md.planId) await applySubscription(md.userId, md.planId);
-              if (md.kind === 'topup' && md.userId && md.amountUsd) await applyTopUp(md.userId, Number(md.amountUsd));
+              if (md.kind === 'subscription' && md.userId && md.planId) await applySubscription(md.userId, md.planId, { stripeSessionId: obj.id });
+              if (md.kind === 'topup' && md.userId && md.amountUsd) await applyTopUp(md.userId, Number(md.amountUsd), { stripeSessionId: obj.id });
               st.processedStripeSessions.push(obj.id);
               await saveState();
             } finally {
