@@ -1,3 +1,4 @@
+import { createApiKey, listApiKeys, revokeApiKey, getUserByApiKey, recentUsage } from './lib/store.mjs';
 import { searchWeb } from './lib/websearch.mjs';
 const searchHits = new Map();
 function allowSearch(id) {
@@ -733,6 +734,86 @@ export function createAbliServer() {
       }
 
       // Chat Completions + Quota Enforcement
+      // ---- Dashboard: API keys and recent usage (signed-in session only)
+      if (pathname === '/api/keys' && req.method === 'GET') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        return json(res, 200, { keys: await listApiKeys(user.id) });
+      }
+      if (pathname === '/api/keys' && req.method === 'POST') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        if (!rateOk('keys:' + user.id, 10, 60 * 60 * 1000)) return json(res, 429, { error: 'Too many keys created. Try again later.' });
+        const body = await readBody(req);
+        try {
+          const made = await createApiKey(user.id, body.name);
+          return json(res, 200, made);
+        } catch (err) {
+          return json(res, 400, { error: err.message });
+        }
+      }
+      if (pathname.startsWith('/api/keys/') && req.method === 'DELETE') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        const ok = await revokeApiKey(user.id, decodeURIComponent(pathname.slice('/api/keys/'.length)));
+        return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Key not found' });
+      }
+      if (pathname === '/api/usage/recent' && req.method === 'GET') {
+        const user = await getUserByToken(getBearer(req));
+        if (!user) return json(res, 401, { error: 'Sign in required' });
+        return json(res, 200, { usage: await recentUsage(user.id, 50) });
+      }
+
+      // ---- Public API: OpenAI-compatible, authenticated with an Abli API key
+      if (pathname.startsWith('/v1/')) {
+        const apiErr = (status, message, code, type = 'invalid_request_error') => json(res, status, { error: { message, type, code } });
+        const who = await getUserByApiKey(getBearer(req));
+        if (!who) return apiErr(401, 'Invalid API key. Create one in the Abli Code dashboard.', 'invalid_api_key', 'authentication_error');
+        if (!rateOk('apikey:' + who.keyId, 60, 60 * 1000)) return apiErr(429, 'Rate limit reached: 60 requests per minute per key.', 'rate_limit_exceeded', 'rate_limit_error');
+        const st = await getState();
+        if (pathname === '/v1/models' && req.method === 'GET') {
+          const ready = st.models.filter((m) => m.enabled !== false && st.providers.find((p) => p.id === m.platform && (p.apiKey || p.id === 'ollama')));
+          return json(res, 200, { object: 'list', data: ready.map((m) => ({ id: m.slug, object: 'model', created: 1767225600, owned_by: 'abli-code' })) });
+        }
+        if (pathname === '/v1/chat/completions' && req.method === 'POST') {
+          const body = await readBody(req, 8 * 1024 * 1024);
+          const model = st.models.find((m) => m.slug === body.model);
+          if (!model) return apiErr(404, 'The model "' + String(body.model || '') + '" does not exist. List models with GET /v1/models.', 'model_not_found');
+          const gate = checkQuota(who.user, model);
+          if (!gate.allowed) return apiErr(429, gate.message, 'insufficient_quota', 'insufficient_quota');
+          const incoming = (Array.isArray(body.messages) ? body.messages : []).filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && (typeof m.content === 'string' || Array.isArray(m.content))).map((m) => ({ role: m.role, content: m.content }));
+          if (!incoming.length) return apiErr(400, 'messages must be a non-empty array of {role, content}.', 'invalid_messages');
+          const chars = incoming.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((k, p) => k + (p && typeof p.text === 'string' ? p.text.length : 0), 0)), 0);
+          if (chars > 800000) return apiErr(413, 'The messages are too long for one request.', 'context_length_exceeded');
+          if ((chatInflight.get(who.user.id) || 0) >= 3) return apiErr(429, 'Too many requests are running at once. Wait for one to finish.', 'rate_limit_exceeded', 'rate_limit_error');
+          chatInflight.set(who.user.id, (chatInflight.get(who.user.id) || 0) + 1);
+          let result;
+          try {
+            result = await runChatCompletion({ model, messages: sanitizeMessages(incoming), enableTools: false, computerControlEnabled: false, enabledServers: [], workspacePath: '' });
+            await recordUsage(who.user.id, model, result.promptTokens, result.completionTokens, { via: 'api', keyId: who.keyId });
+          } catch (err) {
+            return apiErr(502, String(err && err.message || 'The model could not answer.').slice(0, 300), 'upstream_error', 'api_error');
+          } finally {
+            const left = (chatInflight.get(who.user.id) || 1) - 1;
+            if (left <= 0) chatInflight.delete(who.user.id); else chatInflight.set(who.user.id, left);
+          }
+          const id = 'chatcmpl-' + crypto.randomBytes(12).toString('hex');
+          const created = Math.floor(Date.now() / 1000);
+          const usage = { prompt_tokens: result.promptTokens || 0, completion_tokens: result.completionTokens || 0, total_tokens: (result.promptTokens || 0) + (result.completionTokens || 0) };
+          const text = String(result.content || '');
+          if (body.stream) {
+            res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
+            const send = (o) => res.write('data: ' + JSON.stringify(o) + '\n\n');
+            send({ id, object: 'chat.completion.chunk', created, model: model.slug, choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] });
+            send({ id, object: 'chat.completion.chunk', created, model: model.slug, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage });
+            res.write('data: [DONE]\n\n');
+            return res.end();
+          }
+          return json(res, 200, { id, object: 'chat.completion', created, model: model.slug, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage });
+        }
+        return apiErr(404, 'Unknown endpoint. Available: GET /v1/models, POST /v1/chat/completions.', 'not_found');
+      }
+
       if (pathname === '/api/chat/completions' && req.method === 'POST') {
         const user = await getUserByToken(getBearer(req));
         if (user && !chatRateOk(user.id)) return json(res, 429, { error: 'You are sending messages too fast. Wait a few seconds and try again.' });
