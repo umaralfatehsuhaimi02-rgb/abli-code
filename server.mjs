@@ -118,7 +118,14 @@ const MIME = {
 function isLocalReq(req) {
   const a = req.socket && req.socket.remoteAddress || '';
   const local = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-  return local && !req.headers['x-forwarded-for'] && !req.headers['forwarded'] && !req.headers['cf-connecting-ip'] && !req.headers['x-real-ip'];
+  if (!(local && !req.headers['x-forwarded-for'] && !req.headers['forwarded'] && !req.headers['cf-connecting-ip'] && !req.headers['x-real-ip'])) return false;
+  // A web page in the user's browser can reach loopback too. Browsers always tag those requests, so refuse anything not from this app itself.
+  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
+  const origin = req.headers.origin;
+  if (origin) {
+    try { if (new URL(origin).host !== req.headers.host) return false; } catch { return false; }
+  }
+  return true;
 }
 
 // Tools (MCP, terminal) run on the machine hosting this server, so they are only
@@ -519,7 +526,12 @@ export function createAbliServer() {
 
       if (pathname === '/api/billing/stripe-webhook' && req.method === 'POST') {
         const chunks = [];
-        for await (const c of req) chunks.push(c);
+        let webhookBytes = 0;
+        for await (const c of req) {
+          webhookBytes += c.length;
+          if (webhookBytes > 1024 * 1024) return json(res, 413, { error: 'Payload too large' });
+          chunks.push(c);
+        }
         const raw = Buffer.concat(chunks).toString('utf8');
         const st = await getState();
         let ev;
@@ -585,7 +597,7 @@ export function createAbliServer() {
       if (pathname === '/api/admin/config' && req.method === 'GET') {
         const user = await getUserByToken(getBearer(req));
         const st = await getState();
-        const isAllowed = user?.role === 'admin' || req.headers.host?.startsWith('localhost') || req.headers.host?.startsWith('127.0.0.1');
+        const isAllowed = user?.role === 'admin' || isLocalReq(req);
         if (!isAllowed) return json(res, 403, { error: 'Operator access only' });
 
         return json(res, 200, {
@@ -615,7 +627,7 @@ export function createAbliServer() {
     }
     if (pathname === '/api/admin/config-disabled' && req.method === 'POST') {
         const user = await getUserByToken(getBearer(req));
-        const isAllowed = user?.role === 'admin' || req.headers.host?.startsWith('localhost') || req.headers.host?.startsWith('127.0.0.1');
+        const isAllowed = user?.role === 'admin' || isLocalReq(req);
         if (!isAllowed) return json(res, 403, { error: 'Operator access only' });
 
         const body = await readBody(req);
@@ -662,16 +674,21 @@ export function createAbliServer() {
       }
 
       if (pathname === '/api/admin/test-provider' && req.method === 'POST') {
+        const adminUser = await getUserByToken(getBearer(req));
+        if (!(adminUser?.role === 'admin' || isLocalReq(req))) return json(res, 403, { error: 'Operator access only' });
         const body = await readBody(req);
         const st = await getState();
         const provider = st.providers.find((p) => p.id === body.providerId);
         if (!provider) return json(res, 404, { error: 'Provider not found' });
-        const key = body.apiKey && !body.apiKey.includes('****') ? body.apiKey : provider.apiKey;
         const base = (body.baseUrl || provider.baseUrl || '').replace(/\/$/, '');
+        // Only ever send the stored key to the provider's own saved address, never to a caller-chosen host.
+        const sameHost = base === String(provider.baseUrl || '').replace(/\/$/, '');
+        const key = body.apiKey && !body.apiKey.includes('****') ? body.apiKey : (sameHost ? provider.apiKey : '');
         if (!base) return json(res, 400, { error: 'Base URL required' });
         try {
           const r = await fetch(`${base}/models`, {
-            headers: key ? { Authorization: `Bearer ${key}` } : {}
+            headers: key ? { Authorization: `Bearer ${key}` } : {},
+            signal: AbortSignal.timeout(10000)
           });
           return json(res, 200, { ok: r.ok, status: r.status, message: r.ok ? 'Connection verified!' : `HTTP ${r.status}` });
         } catch (err) {
