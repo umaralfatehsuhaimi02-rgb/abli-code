@@ -144,6 +144,7 @@ async function callStdioMcp(server, method, params = {}) {
 async function callHttpMcp(server, method, params = {}) {
   const res = await fetch(server.url, {
     method: 'POST',
+    signal: AbortSignal.timeout(30000),
     headers: {
       'Content-Type': 'application/json',
       ...(server.headers || {})

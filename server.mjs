@@ -115,6 +115,22 @@ const MIME = {
   '.ico': 'image/x-icon'
 };
 
+// A payment is claimed the moment it starts being applied, so two requests for the same checkout can never both add credit.
+const stripeClaims = new Set();
+
+const rateHits = new Map();
+function rateOk(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (rateHits.get(key) || []).filter((t) => now - t < windowMs);
+  if (arr.length >= max) { rateHits.set(key, arr); return false; }
+  arr.push(now);
+  rateHits.set(key, arr);
+  if (rateHits.size > 5000) for (const [k, v] of rateHits) if (!v.length || now - v[v.length - 1] > 3600000) rateHits.delete(k);
+  return true;
+}
+
+const chatInflight = new Map();
+
 function isLocalReq(req) {
   const a = req.socket && req.socket.remoteAddress || '';
   const local = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
@@ -293,6 +309,11 @@ export function createAbliServer() {
       // Auth Endpoints
       if (pathname === '/api/auth/send-code' && req.method === 'POST') {
         const body = await readBody(req);
+        const ipKey = (req.socket && req.socket.remoteAddress) || 'unknown';
+        const emailKey = String(body.email || '').trim().toLowerCase();
+        if (!rateOk('code-ip:' + ipKey, 10, 60 * 60 * 1000) || !rateOk('code-email:' + emailKey, 3, 10 * 60 * 1000)) {
+          return json(res, 429, { error: 'Too many codes requested. Wait a few minutes and try again.' });
+        }
         const result = await sendVerificationCode(body.email, body.purpose || 'signup');
         return json(res, 200, result);
       }
@@ -482,20 +503,25 @@ export function createAbliServer() {
           return json(res, 402, { error: 'Checkout session is not paid yet' });
         }
         st.processedStripeSessions = st.processedStripeSessions || [];
-        if (st.processedStripeSessions.includes(session.id)) {
+        if (st.processedStripeSessions.includes(session.id) || stripeClaims.has(session.id)) {
           return json(res, 200, { user: sanitizeUser(user), alreadyProcessed: true });
         }
         if (session.metadata?.userId && session.metadata.userId !== user.id) {
           return json(res, 403, { error: 'This payment belongs to a different account.' });
         }
-        if (session.customer) user.stripeCustomerId = String(session.customer);
-        const md = session.metadata || {};
-        let updated = sanitizeUser(user);
-        if (md.kind === 'subscription' && md.planId) updated = await applySubscription(user.id, md.planId);
-        if (md.kind === 'topup' && md.amountUsd) updated = await applyTopUp(user.id, Number(md.amountUsd));
-        st.processedStripeSessions.push(session.id);
-        await saveState();
-        return json(res, 200, { user: updated });
+        stripeClaims.add(session.id);
+        try {
+          if (session.customer) user.stripeCustomerId = String(session.customer);
+          const md = session.metadata || {};
+          let updated = sanitizeUser(user);
+          if (md.kind === 'subscription' && md.planId) updated = await applySubscription(user.id, md.planId);
+          if (md.kind === 'topup' && md.amountUsd) updated = await applyTopUp(user.id, Number(md.amountUsd));
+          st.processedStripeSessions.push(session.id);
+          await saveState();
+          return json(res, 200, { user: updated });
+        } finally {
+          stripeClaims.delete(session.id);
+        }
       }
 
       if (pathname === '/api/billing/cancel' && req.method === 'POST') {
@@ -552,13 +578,18 @@ export function createAbliServer() {
           const obj = ev.data?.object || {};
           const md = obj.metadata || {};
           st.processedStripeSessions = st.processedStripeSessions || [];
-          if (!st.processedStripeSessions.includes(obj.id)) {
-            const targetUser = st.users.find((u) => u.id === md.userId);
-            if (targetUser && obj.customer) targetUser.stripeCustomerId = String(obj.customer);
-            if (md.kind === 'subscription' && md.userId && md.planId) await applySubscription(md.userId, md.planId);
-            if (md.kind === 'topup' && md.userId && md.amountUsd) await applyTopUp(md.userId, Number(md.amountUsd));
-            st.processedStripeSessions.push(obj.id);
-            await saveState();
+          if (!st.processedStripeSessions.includes(obj.id) && !stripeClaims.has(obj.id)) {
+            stripeClaims.add(obj.id);
+            try {
+              const targetUser = st.users.find((u) => u.id === md.userId);
+              if (targetUser && obj.customer) targetUser.stripeCustomerId = String(obj.customer);
+              if (md.kind === 'subscription' && md.userId && md.planId) await applySubscription(md.userId, md.planId);
+              if (md.kind === 'topup' && md.userId && md.amountUsd) await applyTopUp(md.userId, Number(md.amountUsd));
+              st.processedStripeSessions.push(obj.id);
+              await saveState();
+            } finally {
+              stripeClaims.delete(obj.id);
+            }
           }
         }
         if (ev.type === 'customer.subscription.deleted') {
@@ -712,21 +743,27 @@ export function createAbliServer() {
           });
         }
 
-        const result = await runChatCompletion({
-          model,
-          messages: Array.isArray(body.messages) ? sanitizeMessages(body.messages) : [],
-          enableTools: body.enableTools !== false && toolsAllowed(req),
-          computerControlEnabled: toolsAllowed(req) && Boolean(body.computerControlEnabled),
-          enabledServers: toolsAllowed(req) && Array.isArray(body.enabledServers) ? body.enabledServers : [],
-          workspacePath: toolsAllowed(req) && typeof body.workspacePath === 'string' ? body.workspacePath : ''
-        });
-
-        const updatedUser = await recordUsage(
-          user.id,
-          model,
-          result.promptTokens,
-          result.completionTokens
-        );
+        // Bound what one request can cost: size of the text, and how many a user can have running at once.
+        const textChars = (Array.isArray(body.messages) ? body.messages : []).reduce((n, m) => n + (typeof m?.content === 'string' ? m.content.length : Array.isArray(m?.content) ? m.content.reduce((k, p) => k + (p && typeof p.text === 'string' ? p.text.length : 0), 0) : 0), 0);
+        if (textChars > 800000) return json(res, 413, { error: 'That conversation is too long for one request. Start a new thread or shorten it.' });
+        if ((chatInflight.get(user.id) || 0) >= 3) return json(res, 429, { error: 'Too many requests are running at once. Wait for one to finish.' });
+        chatInflight.set(user.id, (chatInflight.get(user.id) || 0) + 1);
+        let result;
+        let updatedUser;
+        try {
+          result = await runChatCompletion({
+            model,
+            messages: Array.isArray(body.messages) ? sanitizeMessages(body.messages) : [],
+            enableTools: body.enableTools !== false && toolsAllowed(req),
+            computerControlEnabled: toolsAllowed(req) && Boolean(body.computerControlEnabled),
+            enabledServers: toolsAllowed(req) && Array.isArray(body.enabledServers) ? body.enabledServers : [],
+            workspacePath: toolsAllowed(req) && typeof body.workspacePath === 'string' ? body.workspacePath : ''
+          });
+          updatedUser = await recordUsage(user.id, model, result.promptTokens, result.completionTokens);
+        } finally {
+          const left = (chatInflight.get(user.id) || 1) - 1;
+          if (left <= 0) chatInflight.delete(user.id); else chatInflight.set(user.id, left);
+        }
 
         return json(res, 200, {
           ...result,
