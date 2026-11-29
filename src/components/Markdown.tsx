@@ -51,10 +51,16 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
         </button>
         <button
           onClick={() => {
-            navigator.clipboard?.writeText(code).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1400);
-            });
+            const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1400); };
+            const fallback = () => {
+              try {
+                const ta = document.createElement('textarea');
+                ta.value = code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+                document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+                done();
+              } catch {}
+            };
+            if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done).catch(fallback); else fallback();
           }}
           style={{ background: 'none', border: 'none', color: copied ? RED : '#8e8e9c', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontFamily: 'inherit' }}
         >

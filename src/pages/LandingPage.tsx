@@ -333,7 +333,7 @@ export function LandingPage({
             {catalog.topUpPacks.map((pk: any) => (
               <div key={pk.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '15px 0', borderBottom: `1px solid ${LINE}`, fontSize: 16 }}>
                 <span style={{ fontWeight: 800 }}>{pk.label}</span>
-                <span style={{ color: '#a8a8b6' }}>pay ${pk.totalUsd?.toFixed(2)} (fee ${pk.feeUsd?.toFixed(2)})</span>
+                <span style={{ color: '#a8a8b6' }}>pay ${Number(pk.amountUsd).toFixed(2)}, get ${Number(pk.creditsUsd).toFixed(2)} in credits</span>
               </div>
             ))}
           </div>

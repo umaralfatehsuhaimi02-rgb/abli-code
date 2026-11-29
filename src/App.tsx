@@ -35,7 +35,8 @@ export function App() {
   const [authNotice, setAuthNotice] = useState('');
   const [cookieOpen, setCookieOpen] = useState(false);
 
-  const loadCatalog = () => api.getCatalog().then(setCatalog).catch(() => {});
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const loadCatalog = () => api.getCatalog().then((c) => { setCatalogFailed(false); setCatalog(c); }).catch(() => setCatalogFailed(true));
 
   useEffect(() => {
     loadCatalog();
@@ -113,7 +114,15 @@ export function App() {
   if (!catalog || !sessionChecked) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#060608', color: '#fafafa' }}>
-        <AbliLogo size={44} />
+        {catalogFailed && !catalog ? (
+          <div style={{ display: 'grid', gap: 14, justifyItems: 'center', textAlign: 'center' }}>
+            <AbliLogo size={44} />
+            <div style={{ color: '#a8a8b6', fontSize: 14 }}>Can not reach Abli Code right now.</div>
+            <button className="btn-red" onClick={() => { setCatalogFailed(false); loadCatalog(); }}>Try again</button>
+          </div>
+        ) : (
+          <AbliLogo size={44} />
+        )}
       </div>
     );
   }

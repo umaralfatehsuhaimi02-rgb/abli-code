@@ -2,8 +2,7 @@
 import {
   ArrowUp, Check, ChevronDown, Copy, Cpu, CreditCard, FolderOpen, Pencil, RefreshCw, Square,
   LogOut, Globe, PanelLeft, Paperclip, Maximize2, Minimize2, Monitor, Plus, Plug,
-  Settings, Sparkles, Trash2, Wrench, X
-} from 'lucide-react';
+  Settings, Sparkles, Trash2, Wrench, X, Wrench as ToolsIcon, Monitor as ScreenIcon } from 'lucide-react';
 import { api, CatalogResponse, ModelConfig, UserProfile } from '../lib/api';
 import { ShapeArt } from './ShapeArt';
 import { AbliLogo } from './AbliLogo';
@@ -1096,6 +1095,29 @@ export function WorkspaceApp({
                     >
                       <Paperclip size={14} />
                     </button>
+                    {isDesktop && (
+                      <button
+                        onClick={() => { setModelMenuOpen(false); setToolsMenuOpen((v) => !v); }}
+                        className="glass-pill"
+                        title="Tools and MCP servers"
+                        aria-label="Tools and MCP servers"
+                        style={{ padding: '6px 9px', display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 12, color: toolsMenuOpen ? '#ff6b7d' : '#c4c4d0' }}
+                      >
+                        <ToolsIcon size={14} />
+                        <span>Tools</span>
+                      </button>
+                    )}
+                    {isDesktop && (
+                      <button
+                        onClick={() => setComputerDrawerOpen((v) => !v)}
+                        className="glass-pill"
+                        title="Computer control"
+                        aria-label="Computer control"
+                        style={{ padding: '6px 9px', display: 'inline-flex', alignItems: 'center', cursor: 'pointer', color: computerDrawerOpen ? '#ff6b7d' : '#c4c4d0' }}
+                      >
+                        <ScreenIcon size={14} />
+                      </button>
+                    )}
                     <button
                       onClick={() => { const v = !searchOn; setSearchOn(v); localStorage.setItem('abli_search', v ? '1' : '0'); }}
                       className="glass-pill"
@@ -1394,7 +1416,7 @@ export function WorkspaceApp({
                   <button
                     className={user?.plan === p.id ? 'btn-outline' : 'btn-red'}
                     style={{ width: '100%', padding: '8px', fontSize: 12 }}
-                    disabled={billingBusy === p.id}
+                    disabled={billingBusy === p.id || user?.plan === p.id}
                     onClick={async () => {
                       if (!user) return onOpenAuth();
                       if (p.priceUsd === 0 && !window.confirm('Switch to Free? Your paid plan ends now.')) return;
