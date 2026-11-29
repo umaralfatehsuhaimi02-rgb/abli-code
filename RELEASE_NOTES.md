@@ -25,3 +25,7 @@ New: a terminal version. Download `abli.mjs` (and `abli.cmd` on Windows) and run
 - Security: local tool routes now refuse requests from web pages, the provider test needs operator access, state saves are atomic, webhook size is capped, the app will not start if its port is taken by another program.
 - New Tools and Computer control buttons in the chat bar. Retry screen when the server cannot be reached. Flat logo, clear keyboard focus, copy button fallback.
 - Downloads are checked for completeness; the CLI asks before reading files outside the working folder.
+- New dashboard with overview, API keys, usage and quickstart, plus an OpenAI-compatible API (/v1/models, /v1/chat/completions).
+- Hard stop: a reply is cut off at what you can afford, and parallel requests cannot spend the same money twice.
+- Refunds from the dashboard: plans within 48 hours under 10 percent used, credits within 14 days unspent.
+- Each model now runs on the cheapest host that serves it, and API prices use a clean 30 percent margin.

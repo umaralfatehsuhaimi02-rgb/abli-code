@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Abli Code">
+  <rect width="256" height="256" rx="56" fill="#060608"/>
+  <circle cx="150" cy="140" r="72" fill="#ff2547"/>
+  <rect x="44" y="44" width="92" height="92" rx="22" fill="#fafafa"/>
+  <path d="M66 112 L90 66 L114 112" fill="none" stroke="#060608" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

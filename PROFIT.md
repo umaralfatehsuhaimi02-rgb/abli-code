@@ -1,6 +1,6 @@
 # Abli Code profit model
 
-All numbers are per month in USD. Provider cost is the sell price divided by the markup (1.1 on cheap models, the worst case). Stripe takes 2.9% plus $0.30 per charge.
+All numbers are per month in USD. Provider cost is the sell price divided by the markup (1.3 on cheap and premium models, and cheap models never sell above $1.50 per 1M output tokens, which is the worst case). Stripe takes 2.9% plus $0.30 per charge.
 
 ## Plans (usage caps are in billed dollars)
 
@@ -37,4 +37,4 @@ A 150% cap means a $20 plan can burn $30 of billed usage, about $27 of provider 
 - Chat is limited to 20 messages a minute per account.
 - Email verification is required, and free usage is one shared pool per account per day.
 - Refuseless and the other providers rate-limit one master key, so ask for higher limits before launch.
-- Top-ups: the 5% fee (minimum $0.80) covers Stripe, and the 10% to 25% markup is extra margin.
+- Top-ups: the 5% fee (minimum $0.80) covers Stripe, and the 30% markup is extra margin.
