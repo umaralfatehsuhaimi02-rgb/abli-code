@@ -48,6 +48,7 @@ const APP_ORIGIN = BACKEND_URL ? new URL(BACKEND_URL).origin : `http://127.0.0.1
 
 async function startEmbeddedServer() {
   // Local mode keeps its data in the user's profile folder, not inside the read-only app package.
+  process.env.ABLI_LAUNCH_NONCE = globalThis.crypto.randomUUID();
   process.env.ABLI_DATA_DIR = process.env.ABLI_DATA_DIR || path.join(app.getPath('userData'), 'data');
   const { createAbliServer } = await import('../server.mjs');
   const srv = createAbliServer();
@@ -218,6 +219,27 @@ async function installUpdate() {
   }
 }
 
+let watchdogTripped = false;
+let watchdogMissed = false;
+// Every 10 seconds, check the page we load is still served by the server this app started, not by something else on the port.
+function startServerWatchdog() {
+  const timer = setInterval(async () => {
+    if (watchdogTripped) return;
+    let ok = false;
+    try {
+      const r = await fetch(`${APP_ORIGIN}/api/health`, { signal: AbortSignal.timeout(3000) });
+      const j = r.ok ? await r.json() : null;
+      ok = !!j && j.nonce === process.env.ABLI_LAUNCH_NONCE;
+    } catch {}
+    if (ok) { watchdogMissed = false; return; }
+    if (!watchdogMissed) { watchdogMissed = true; return; }
+    watchdogTripped = true;
+    dialog.showErrorBox('Abli Code stopped', 'The local server stopped, or another program has taken its place. Open Abli Code again.');
+    app.quit();
+  }, 10000);
+  timer.unref?.();
+}
+
 app.whenReady().then(async () => {
   setTimeout(() => { checkForUpdate().catch(() => {}); }, 4000);
   // Watch GitHub for new releases: every 3 minutes, and whenever the window gets focus. ETag makes unchanged checks free.
@@ -231,6 +253,7 @@ app.whenReady().then(async () => {
       app.quit();
       return;
     }
+    startServerWatchdog();
   }
 
   handle('window:minimize', () => mainWindow?.minimize());

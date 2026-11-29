@@ -64,7 +64,7 @@ export function PromptLibrary({ open, onClose, onUse }: { open: boolean; onClose
   };
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center' }}>
+    <div role="dialog" aria-modal="true" aria-label="Prompts" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center' }}>
       <div
         onClick={(e) => e.stopPropagation()}
         style={{ width: 560, maxWidth: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: '#0f0f14', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 22, overflow: 'hidden' }}

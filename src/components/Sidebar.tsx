@@ -459,7 +459,7 @@ export function Sidebar(p: SidebarProps) {
       )}
 
       {confirm && (
-        <Portal><div onClick={() => setConfirm(null)} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center' }}>
+        <Portal><div role="dialog" aria-modal="true" aria-label="Confirm" onClick={() => setConfirm(null)} style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center' }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92vw', background: '#111116', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 20, padding: 24 }}>
             <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>
               {confirm.kind === 'signout' ? 'Sign out of Abli Code?' : 'Delete this thread?'}

@@ -105,7 +105,7 @@ export function CheckoutModal({
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.82)', display: 'grid', placeItems: 'center', padding: 16 }}
+      role="dialog" aria-modal="true" aria-label="Checkout" style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.82)', display: 'grid', placeItems: 'center', padding: 16 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}

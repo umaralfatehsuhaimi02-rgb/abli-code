@@ -109,9 +109,9 @@ export function AuthModal({ open, onClose, onAuthed, inline, notice }: { open: b
   };
 
   return (
-    <div style={inline ? {} : { position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <div role={inline ? undefined : 'dialog'} aria-modal={inline ? undefined : true} aria-label="Sign in" style={inline ? {} : { position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="pop-in" style={{ width: '100%', maxWidth: 440, background: '#0e0e13', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 24, padding: 28, position: 'relative', }}>
-        {!inline && <button onClick={onClose} style={{ position: 'absolute', top: 18, right: 18, background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={18} /></button>}
+        {!inline && <button onClick={onClose} aria-label="Close" style={{ position: 'absolute', top: 18, right: 18, background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={18} /></button>}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <AbliLogo size={26} />

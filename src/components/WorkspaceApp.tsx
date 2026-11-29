@@ -106,7 +106,7 @@ export function WorkspaceApp({
     setAttachNote(errors.join(' '));
   };
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('abli_sidebar_open') !== '0'; } catch { return true; }
+    try { if (window.innerWidth < 820) return false; return localStorage.getItem('abli_sidebar_open') !== '0'; } catch { return true; }
   });
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -117,6 +117,11 @@ export function WorkspaceApp({
   const [localOpen, setLocalOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [searchOn, setSearchOn] = useState(() => localStorage.getItem('abli_search') !== '0');
+  useEffect(() => {
+    const onResize = () => { if (window.innerWidth < 820) setSidebarOpen(false); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [billingOpen, setBillingOpen] = useState(false);
   const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [computerDrawerOpen, setComputerDrawerOpen] = useState(false);
@@ -583,6 +588,7 @@ export function WorkspaceApp({
 
       {/* Main 2-or-3-Column Codex Layout */}
       <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+        {sidebarOpen && <div className="sb-backdrop" onClick={() => setSidebarOpen(false)} />}
         {sidebarOpen && (
           <Sidebar
             threads={threads}
@@ -1177,7 +1183,7 @@ export function WorkspaceApp({
               <span style={{ fontWeight: 700, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <Monitor size={15} color="#ff2a43" /> Computer Control
               </span>
-              <button onClick={() => setComputerDrawerOpen(false)} style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}>
+              <button onClick={() => setComputerDrawerOpen(false)} aria-label="Close" style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}>
                 <X size={16} />
               </button>
             </div>
@@ -1235,11 +1241,11 @@ export function WorkspaceApp({
 
       {/* Add / Manage MCP Servers Modal */}
       {isDesktop && mcpModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center', padding: 16 }}>
+        <div role="dialog" aria-modal="true" aria-label="MCP servers" style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.75)', display: 'grid', placeItems: 'center', padding: 16 }}>
           <div className="pop-in" style={{ width: '100%', maxWidth: 540, background: '#0e0e13', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 22, padding: 24 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>MCP Servers &amp; Tools</h3>
-              <button onClick={() => setMcpModalOpen(false)} style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={18} /></button>
+              <button onClick={() => setMcpModalOpen(false)} aria-label="Close" style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={18} /></button>
             </div>
 
             <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
@@ -1373,7 +1379,7 @@ export function WorkspaceApp({
         />
 
 {billingOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.78)', display: 'grid', placeItems: 'center', padding: 16 }}>
+        <div role="dialog" aria-modal="true" aria-label="Plans and credits" style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.78)', display: 'grid', placeItems: 'center', padding: 16 }}>
           <div className="pop-in" style={{ width: '100%', maxWidth: 820, maxHeight: '90vh', overflowY: 'auto', background: '#0e0e13', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 24, padding: 26 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
               <div>
@@ -1400,7 +1406,7 @@ export function WorkspaceApp({
                     Cancel plan
                   </button>
                 )}
-                <button onClick={() => setBillingOpen(false)} style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={20} /></button>
+                <button onClick={() => setBillingOpen(false)} aria-label="Close" style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}><X size={20} /></button>
               </div>
             </div>
 

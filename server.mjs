@@ -306,6 +306,11 @@ export function createAbliServer() {
         });
       }
 
+      if (pathname === '/api/health') {
+        if (!isLocalReq(req)) return json(res, 403, { error: 'Not available.' });
+        return json(res, 200, { ok: true, nonce: process.env.ABLI_LAUNCH_NONCE || '' });
+      }
+
       // Auth Endpoints
       if (pathname === '/api/auth/send-code' && req.method === 'POST') {
         const body = await readBody(req);

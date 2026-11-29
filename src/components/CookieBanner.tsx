@@ -89,7 +89,7 @@ export function CookieBanner({
             </label>
           </div>
         </div>
-        <button onClick={() => { setVisible(false); onCloseForce(); }} style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}>
+        <button onClick={() => { setVisible(false); onCloseForce(); }} aria-label="Close" style={{ background: 'none', border: 'none', color: '#8e8e9c', cursor: 'pointer' }}>
           <X size={16} />
         </button>
       </div>

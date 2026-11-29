@@ -50,7 +50,7 @@ export function LocalPanel({ onClose, onUse, releasesUrl }: { onClose: () => voi
   }, []);
 
   const shell = (children: React.ReactNode) => (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.7)', padding: 16 }} onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label="Abli Mini" style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.7)', padding: 16 }} onClick={onClose}>
       <div className="pop-in" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '96vw', maxHeight: '92vh', overflowY: 'auto', background: '#0d0d11', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 24, padding: 26 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
           <div>
