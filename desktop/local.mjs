@@ -163,7 +163,7 @@ function rate(m, dev) {
 
 function modelInstalled(m) {
   const d = dirs().model(m.id);
-  return m.files.every((f) => fs.existsSync(path.join(d, f.name)));
+  return m.files.every((f) => { try { return fs.statSync(path.join(d, f.name)).size > 65536; } catch { return false; } });
 }
 
 function findExe(dir) {
@@ -196,13 +196,19 @@ async function downloadFile(url, dest, signal, onBytes) {
   let have = 0;
   try { have = fs.statSync(part).size; } catch {}
   const res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {}, redirect: 'follow', signal });
-  if (res.status === 416) { fs.renameSync(part, dest); return; }
+  if (res.status === 416) {
+    // The server rejected the resume point, so the partial file is not usable. Start this file over.
+    try { fs.unlinkSync(part); } catch {}
+    return downloadFile(url, dest, signal, onBytes);
+  }
   if (!res.ok && res.status !== 206) throw new Error(`Download failed (${res.status}).`);
   if (res.status === 200 && have) { have = 0; }
+  const want = (res.status === 206 ? have : 0) + Number(res.headers.get('content-length') || 0);
   const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
   const body = Readable.fromWeb(res.body);
   body.on('data', (c) => onBytes(c.length));
   await pipeline(body, out, { signal });
+  if (want && fs.statSync(part).size !== want) throw new Error('The download was cut short. Press install again to continue it.');
   fs.renameSync(part, dest);
 }
 
@@ -211,7 +217,7 @@ async function extractZip(zip, into) {
   const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
   let ok = await new Promise((resolve) => execFile(tar, ['-xf', zip, '-C', into], { windowsHide: true, timeout: 300000 }, (err) => resolve(!err)));
   if (!ok) {
-    ok = await new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${into}' -Force`], { windowsHide: true, timeout: 300000 }, (err) => resolve(!err)));
+    ok = await new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${String(zip).replace(/'/g, "''")}' -DestinationPath '${String(into).replace(/'/g, "''")}' -Force`], { windowsHide: true, timeout: 300000 }, (err) => resolve(!err)));
   }
   if (!ok) throw new Error('Could not unpack the engine files.');
 }

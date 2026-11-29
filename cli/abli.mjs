@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const CONF_DIR = path.join(os.homedir(), '.abli');
 const CONF_FILE = path.join(CONF_DIR, 'config.json');
 const FENCE = '`'.repeat(3);
@@ -83,8 +83,10 @@ async function api(cfg, p, init = {}) {
 }
 
 function openBrowser(url) {
-  const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
-  exec(cmd, () => {});
+  // No shell: the address comes from the server, so it must never be pasted into a command line.
+  try { const u = new URL(url); if (u.protocol !== 'https:' && u.protocol !== 'http:') return; } catch { return; }
+  const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try { spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch {}
 }
 
 function askHidden(q) {
@@ -201,10 +203,18 @@ async function permit(ctx, what) {
 
 async function runTool(ctx, name, args) {
   const abs = (p) => path.resolve(ctx.cwd, String(p || '.'));
+  const inside = (p) => { const r = path.relative(ctx.cwd, p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  const DENIED = 'Denied by the user. Do not retry; ask what to do instead.';
   try {
-    if (name === 'read_file') return clip(fs.readFileSync(abs(args.path), 'utf8'));
+    if (name === 'read_file') {
+      const p = abs(args.path);
+      if (!inside(p) && !(await permit(ctx, `reading ${p} (outside the working folder)`))) return DENIED;
+      return clip(fs.readFileSync(p, 'utf8'));
+    }
     if (name === 'list_dir') {
-      const items = fs.readdirSync(abs(args.path || '.'), { withFileTypes: true });
+      const dp = abs(args.path || '.');
+      if (!inside(dp) && !(await permit(ctx, `listing ${dp} (outside the working folder)`))) return DENIED;
+      const items = fs.readdirSync(dp, { withFileTypes: true });
       return items.length ? items.map((d) => (d.isDirectory() ? '[dir]  ' : '       ') + d.name).join('\n') : '(empty folder)';
     }
     if (name === 'write_file') {

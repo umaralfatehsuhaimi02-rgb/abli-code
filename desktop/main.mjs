@@ -223,7 +223,15 @@ app.whenReady().then(async () => {
   // Watch GitHub for new releases: every 3 minutes, and whenever the window gets focus. ETag makes unchanged checks free.
   setInterval(() => { checkForUpdate().catch(() => {}); }, 3 * 60 * 1000);
   app.on('browser-window-focus', () => { checkForUpdate().catch(() => {}); });
-  if (!BACKEND_URL) await startEmbeddedServer();
+  if (!BACKEND_URL) {
+    const srv = await startEmbeddedServer();
+    if (!srv) {
+      // Another program owns the port. Loading it would hand this app's native powers to that program.
+      dialog.showErrorBox('Abli Code can not start', `Port ${localPort} is already in use by another program. Close it, then open Abli Code again.`);
+      app.quit();
+      return;
+    }
+  }
 
   handle('window:minimize', () => mainWindow?.minimize());
   handle('window:maximize', () => {
